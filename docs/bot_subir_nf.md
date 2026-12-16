@@ -17,8 +17,8 @@ correspondente de cada nota. O script principal está em
    2. Faz login escolhendo usuário/senha conforme o CNPJ da Mirassol (`CNPJMir`) — ver [Credenciais por CNPJ](#credenciais-por-cnpj).
    3. Fecha banners de cookies/pop-ups da Ariba.
    4. Clica em "Criar" → "Fatura fora da PO" → avança.
-   5. Preenche número da nota, modelo do documento fiscal ("56 - NF Serviço Eletrônica"), anexa o PDF correspondente (`<pasta>\<serie>-<Nota>.pdf`).
-   6. Preenche lastro de obrigação, identificação (CNPJ), contrato, RM, CNPJ tomador (Petrobras, fixo), município, classificação LC 116/2003 e valor de retenção.
+   5. Preenche número da nota, **data da fatura** (data do dia), **Tipo de Fatura** ("NF Serviço Eletrônica – Modelo Municipal (sem XML)", que substituiu o antigo "Modelo do documento fiscal") e anexa o PDF correspondente (`<pasta>\<serie>-<Nota>.pdf`).
+   6. Preenche lastro de obrigação, identificação (CNPJ), contrato, RM, CNPJ tomador (Petrobras, fixo), **município de emissão da NF** (comparação sem acento), classificação LC 116/2003 e **valor de retenção ISS**. CBS, IBS e as demais retenções ficam 0.
    7. Adiciona o item da fatura (quantidade fixa "1", preço = valor do frete SAP) e marca o(s) checkbox(es) relacionados.
    8. Avança e envia a fatura, depois sai da tela.
    9. Remove a linha processada da planilha e salva o Excel (checkpoint de progresso — evita reprocessar faturas já enviadas se o bot for reiniciado).
@@ -36,10 +36,23 @@ O login/senha usados no Ariba são escolhidos com base no CNPJ da Mirassol (`CNP
 | 14.937.348/0001-14    | petrobras000114Hom@expressomirassol.com.br      |
 | 14.937.348/0007-00    | petrobras000700@expressomirassol.com.br         |
 
-> ⚠️ As senhas estão gravadas diretamente no código-fonte (texto puro). Isso é um risco de
-> segurança: qualquer pessoa com acesso ao `.py` ou ao executável gerado (via engenharia
-> reversa) consegue extraí-las. O ideal é migrar para variáveis de ambiente, um arquivo
-> `.env` (fora do controle de versão) ou um cofre de segredos.
+Os logins ficam no código (`LOGINS_ARIBA`). As **senhas ficam no `.env`**, fora do git, na variável
+`ARIBA_SENHA_<6 últimos dígitos do CNPJ>` (por exemplo `ARIBA_SENHA_000114`). Veja `.env.example`. O `.env` é
+procurado no diretório do executável/script, na pasta atual e na raiz do projeto. Se faltar a senha de um CNPJ, o bot
+para com uma mensagem dizendo qual variável falta.
+
+> ⚠️ Até 16/12/2026 as senhas ficavam no código e continuam no histórico do git. Troque-as no Ariba.
+
+## Modos de execução
+
+| Variável de ambiente | O que faz |
+|---|---|
+| `MODO_TESTE=1` | Preenche a primeira fatura e para na tela de revisão. Nunca salva nem envia e não apaga linha da planilha. Ctrl+Shift+Q fecha. |
+| `PAUSAR_ANTES_DE_ENVIAR=1` | Pausa antes de enviar a primeira fatura para conferência. Ctrl+Shift+Space envia e segue. |
+| nenhuma | Envia todas as linhas da planilha. |
+
+Antes de um envio real, confira a planilha contra os PDFs: o "Valor do Frete - SAP" tem que ser igual ao "Valor dos
+Serviços" da NF, e o "Valor Retencao" tem que ser o **ISS retido** da NF (0 quando a nota diz "ISS Retido: Não").
 
 ## Colunas esperadas na planilha Excel
 
@@ -49,7 +62,7 @@ O login/senha usados no Ariba são escolhidos com base no CNPJ da Mirassol (`CNP
 | `Contrato`                      | Número do contrato (parte antes do primeiro `.`)                 |
 | `RM`                             | Número do Relatório de Medição                                   |
 | `CNPJ MIRASSOL`                 | CNPJ da filial Mirassol, define login/senha usados                |
-| `Valor Retencao`                | Valor de retenção da fatura                                       |
+| `Valor Retencao`                | ISS retido da NF (0 se "ISS Retido: Não"); vai em "Valor de retenção ISS" |
 | `Cidade Origem`                 | Município (formato `Cidade/UF` é convertido para `Cidade (UF)`)  |
 | `Valor do Frete - SAP`          | Preço do item da fatura                                          |
 | `N° NF`                         | Número da nota fiscal (usado no nome do arquivo PDF)              |
@@ -124,4 +137,5 @@ e configurar as mesmas opções acima.
 - Não há tratamento de timeout máximo nos laços `while True` de busca de elementos — se um
   elemento nunca aparecer, o bot tenta indefinidamente até ser encerrado manualmente
   (Ctrl+Shift+Q). A única exceção é o upload do anexo, que aborta após 100 tentativas.
-- Senhas em texto puro no código-fonte (ver [Credenciais por CNPJ](#credenciais-por-cnpj)).
+- Senhas antigas no histórico do git (ver [Credenciais por CNPJ](#credenciais-por-cnpj)): trocar no Ariba.
+- Mudanças por alteração ficam em [docs/prompts/](prompts/README.md).

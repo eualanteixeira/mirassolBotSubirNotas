@@ -22,6 +22,9 @@ import tkinter as tk
 from tkinter import filedialog
 from multiprocessing import Process
 from selenium.webdriver.common.keys import Keys
+import unicodedata
+
+TIPO_FATURA = "NF Serviço Eletrônica – Modelo Municipal (sem XML)"
 
 base_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 log_dir = os.path.join(base_dir, "log")
@@ -36,6 +39,46 @@ logging.basicConfig(
     ]
 )
 logger = logging.getLogger(__name__)
+
+
+# Login do Ariba por CNPJ da filial Mirassol. As senhas ficam no .env (ARIBA_SENHA_<6 últimos dígitos do CNPJ>).
+LOGINS_ARIBA = {
+    '14.937.348/0004-67': 'petrobras000467@expressomirassol.com.br',
+    '14.937.348/0008-90': 'petrobras000890@expressomirassol.com.br',
+    '14.937.348/0011-96': 'petrobras001196@expressomirassol.com.br',
+    '14.937.348/0001-14': 'petrobras000114Hom@expressomirassol.com.br',
+    '14.937.348/0007-00': 'petrobras000700@expressomirassol.com.br',
+}
+
+
+def carregar_env():
+    """Lê o .env (chave=valor) do diretório do executável/script, da pasta atual ou da raiz do projeto."""
+    candidatos = [os.path.join(base_dir, ".env"), os.path.join(os.getcwd(), ".env"),
+                  os.path.join(base_dir, "..", "..", ".env")]
+    for caminho in candidatos:
+        if os.path.isfile(caminho):
+            with open(caminho, encoding="utf-8") as arquivo:
+                for linha in arquivo:
+                    linha = linha.strip()
+                    if linha and not linha.startswith("#") and "=" in linha:
+                        nome, valor = linha.split("=", 1)
+                        os.environ.setdefault(nome.strip(), valor.strip())
+            return caminho
+    return None
+
+
+def credenciais_ariba(cnpj):
+    """Devolve (login, senha) do Ariba para o CNPJ da filial. Para com mensagem clara se faltar algo."""
+    login = LOGINS_ARIBA.get(cnpj)
+    nome_senha = "ARIBA_SENHA_" + "".join(ch for ch in cnpj if ch.isdigit())[-6:]
+    senha = os.environ.get(nome_senha)
+    if not login or not senha:
+        mensagem = (f"Sem login/senha do Ariba para o CNPJ {cnpj}. "
+                    f"Confira LOGINS_ARIBA no código e a variável {nome_senha} no .env.")
+        logger.error(mensagem)
+        pyautogui.alert(mensagem)
+        raise SystemExit(mensagem)
+    return login, senha
 
 class ControleExecucao:
     """Controla pausa/retomada e encerramento da automação via hotkeys globais."""
@@ -93,6 +136,41 @@ class ControleExecucao:
 controle = ControleExecucao()
 
 
+def normalizar(texto):
+    """Compara textos ignorando acentos, maiúsculas, tipo de traço e espaços repetidos."""
+    texto = unicodedata.normalize("NFKD", str(texto))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = texto.replace("–", "-").replace("—", "-")
+    return " ".join(texto.lower().split())
+
+
+def escolher_opcao_dropdown(driver, dropdown, texto, exato=True):
+    """Clica na opção do dropdown Ariba cujo texto bate com `texto` (ignorando acentos).
+
+    Usa JavaScript para localizar a opção, pois alguns dropdowns (município) têm milhares de itens.
+    """
+    alvo = normalizar(texto)
+    itens = dropdown.find_elements(By.CLASS_NAME, 'w-dropdown-item')
+    textos = driver.execute_script("return arguments[0].map(e => e.textContent);", itens)
+    for item, txt in zip(itens, textos):
+        atual = normalizar(txt)
+        if (atual == alvo) if exato else atual.startswith(alvo):
+            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", item)
+            item.click()
+            return True
+    raise Exception(f"Opção '{texto}' não encontrada no dropdown")
+
+
+def clicar_botao_texto(driver, texto):
+    """Clica no botão visível cujo texto é exatamente `texto`."""
+    for botao in driver.find_elements(By.CSS_SELECTOR, "button.w-btn"):
+        if botao.is_displayed() and botao.text.strip() == texto:
+            driver.execute_script("arguments[0].scrollIntoView(true);", botao)
+            botao.click()
+            return True
+    raise Exception(f"Botão '{texto}' não encontrado")
+
+
 def automacao_selenium():
     root = tk.Tk()
     root.withdraw()
@@ -117,8 +195,13 @@ def automacao_selenium():
     wait = WebDriverWait(driver, 10)
     #Rodando a pasta
     #Ler a lista de faturas a extrair
+    logger.info(f".env carregado de: {carregar_env()}")
     listaFaturas = pd.read_excel(caminho_arquivo)
     feitos = pd.DataFrame(columns=listaFaturas.columns)
+    pausar_antes_de_enviar = os.environ.get("PAUSAR_ANTES_DE_ENVIAR") == "1"
+    modo_teste = os.environ.get("MODO_TESTE") == "1"
+    if modo_teste:
+        logger.info("MODO TESTE ativo: o bot para na tela de revisão e não salva nem envia nada.")
     for Faturas in range(len(listaFaturas)):
         controle.checkpoint()
         contador = 0
@@ -150,29 +233,14 @@ def automacao_selenium():
             municipio = municipio_raw
         NumeroNota = Nota
         logger.info(Nota)
+        if Logando:
+            # Fora do try/except abaixo: falta de senha no .env deve parar o bot, não entrar em loop
+            login, senha = credenciais_ariba(CNPJMir)
         while Logando:
             try:
 
                 wait.until(EC.visibility_of_element_located((By.ID, 'userid')))
                 campoUsuario = driver.find_element(By.ID, 'userid')
-                if CNPJMir == '14.937.348/0004-67':
-                    login="petrobras000467@expressomirassol.com.br"
-                    senha="Mirassol@23"
-                elif CNPJMir == '14.937.348/0008-90':
-                    login="petrobras000890@expressomirassol.com.br"
-                    senha="Comercial@22"
-                elif CNPJMir == '14.937.348/0011-96':
-                    login="petrobras001196@expressomirassol.com.br"
-                    senha="Comercial@22"
-                elif CNPJMir== '14.937.348/0001-14':
-                    login="petrobras000114Hom@expressomirassol.com.br"
-                    senha="Mirassol@2024"
-                elif CNPJMir== '14.937.348/0011-96':
-                    login="petrobras001196@expressomirassol.com.br"
-                    senha="Comercial@22"
-                elif CNPJMir== '14.937.348/0007-00':
-                    login="petrobras000700@expressomirassol.com.br"
-                    senha="Comercial@22"
                 campoUsuario.send_keys(login)
                 break
             except:
@@ -288,20 +356,34 @@ def automacao_selenium():
             except:
                 logger.warning("Campo de nota fiscal não encontrado")
                 controle.checkpoint()
+        caminho_pdf = caminho_arquivo_nfs + '\\' + serie + '-' + Nota + '.pdf'
+        # Data da fatura = dia em que a fatura está sendo lançada (o site não aceita data futura)
+        data_fatura = datetime.now().strftime("%d/%m/%Y")
+        logger.info(f"Data da fatura (hoje): {data_fatura}")
         while True:
             try:
-                wait.until(EC.element_to_be_clickable((By.ID, '_rqrdvc')))
-                btnModeloDocumentoFiscal = driver.find_element(By.ID, '_rqrdvc')
-                driver.execute_script("arguments[0].scrollIntoView(true);", btnModeloDocumentoFiscal)
-                btnModeloDocumentoFiscal.click()
-                drop93 = driver.find_elements(By.CLASS_NAME, 'w-dropdown-item')
-                for item in drop93[::-1]:
-                    if "56 - NF Serviço Eletrônica" in item.text:
-                        item.click()
-                        break
+                wait.until(EC.visibility_of_element_located((By.ID, 'DF_m5iyuc')))
+                inputData = driver.find_element(By.ID, 'DF_m5iyuc')
+                driver.execute_script("arguments[0].scrollIntoView(true);", inputData)
+                inputData.clear()
+                inputData.send_keys(data_fatura)
+                inputData.send_keys(Keys.TAB)
                 break
             except:
-                logger.warning("Botão modelo documento fiscal não encontrado")
+                logger.warning("Campo data da fatura não encontrado")
+                controle.checkpoint()
+        # Antigo "Modelo documento fiscal" (_rqrdvc / "56 - NF Serviço Eletrônica") virou "Tipo de Fatura"
+        while True:
+            try:
+                wait.until(EC.element_to_be_clickable((By.ID, '_g9ppv')))
+                dropTipoFatura = driver.find_element(By.ID, '_g9ppv')
+                driver.execute_script("arguments[0].scrollIntoView(true);", dropTipoFatura)
+                dropTipoFatura.click()
+                time.sleep(1)
+                escolher_opcao_dropdown(driver, dropTipoFatura, TIPO_FATURA)
+                break
+            except Exception as e:
+                logger.warning(f"Tipo de Fatura não encontrado: {e}")
                 controle.checkpoint()
         while True:
             try:
@@ -332,7 +414,7 @@ def automacao_selenium():
                 file_input = driver.find_element(By.NAME, "_lqy5hc")
                 driver.execute_script("arguments[0].scrollIntoView(true);", file_input)
                 # caminho_arquivo_nfs = filedialog.askdirectory(title="Caminho dos anexos: ")
-                file_input.send_keys(caminho_arquivo_nfs + '\\' + serie + '-' + Nota + '.pdf')
+                file_input.send_keys(caminho_pdf)
                 break
             except:
                 logger.warning("Campo de arquivo não encontrado")
@@ -435,19 +517,14 @@ def automacao_selenium():
                 controle.checkpoint()
         while True:
             try:
-                wait.until(EC.element_to_be_clickable((By.ID, '_nsg0hd')))
-                btnMunicipio = driver.find_element(By.ID, '_nsg0hd')
+                # "Município de emissão da NF" (antigo _nsg0hd). Opções vêm acentuadas
+                # ("Araucária (PR)"), por isso a comparação ignora acentos.
+                wait.until(EC.element_to_be_clickable((By.ID, '_gbcqu')))
+                btnMunicipio = driver.find_element(By.ID, '_gbcqu')
                 driver.execute_script("arguments[0].scrollIntoView(true);", btnMunicipio)
                 btnMunicipio.click()
-                # Monta o XPath procurando pelo texto do município
-                # Aqui eu assumo que municipio é exatamente o texto visível no dropdown
-                xpath_opcao = (
-                    f"//div[contains(@class,'w-dropdown-item') "
-                    f"and normalize-space(.) = '{municipio}']"
-                )
-
-                opcao = wait.until(EC.element_to_be_clickable((By.XPATH, xpath_opcao)))
-                opcao.click()
+                time.sleep(1)
+                escolher_opcao_dropdown(driver, btnMunicipio, municipio)
                 # Pressiona ENTER para selecionar o primeiro item filtrado
                 # drop93 = driver.find_elements(By.CLASS_NAME, 'w-dropdown-item')
                 # for item in drop93:
@@ -475,35 +552,30 @@ def automacao_selenium():
         #     except:
         #         print("Escolha de Município não encontrada")
         while True:
-            
-            if classificacao_lc == '16.02':
-                classificacao = '16.02 Outros serviços de transporte de natureza municipal.'
-            elif classificacao_lc == '11.04':
-                classificacao = '11.04 Armazenamento, depósito, carga, descarga, arrumação e guarda de bens de qualquer espécie.'   
-
             try:
-                wait.until(EC.element_to_be_clickable((By.ID, '_z2jfab')))
-                btnLC = driver.find_element(By.ID, '_z2jfab')
+                # Classificação LC 116/2003 (antigo _z2jfab). Seleciona pela opção que começa
+                # com o código ("16.02 ...", "11.04 ...").
+                wait.until(EC.element_to_be_clickable((By.ID, '_ftxlpb')))
+                btnLC = driver.find_element(By.ID, '_ftxlpb')
                 driver.execute_script("arguments[0].scrollIntoView(true);", btnLC)
                 btnLC.click()
-                drop93 = driver.find_elements(By.CLASS_NAME, 'w-dropdown-item')
-                for item in drop93[::-1]:
-                    if classificacao in item.text:
-                        item.click()
-                        break
+                time.sleep(1)
+                escolher_opcao_dropdown(driver, btnLC, classificacao_lc + ' ', exato=False)
                 break
-            except:
-                logger.warning("Escolha de classificação LC não encontrada")
+            except Exception as e:
+                logger.warning(f"Escolha de classificação LC não encontrada: {e}")
                 controle.checkpoint()
         while True:
             try:
-                wait.until(EC.visibility_of_element_located((By.ID, '_$dddb')))
-                inputTomador = driver.find_element(By.ID, '_$dddb')
-                driver.execute_script("arguments[0].scrollIntoView(true);", inputTomador)
-                inputTomador.send_keys(str(valorRetencao).replace('.',',').replace('-', ''))
+                # "Valor de retenção ISS". Atenção: o antigo _$dddb agora é "Valor do IBS Estadual".
+                wait.until(EC.visibility_of_element_located((By.ID, '_hinel')))
+                inputRetencao = driver.find_element(By.ID, '_hinel')
+                driver.execute_script("arguments[0].scrollIntoView(true);", inputRetencao)
+                inputRetencao.clear()
+                inputRetencao.send_keys(str(valorRetencao).replace('.',',').replace('-', ''))
                 break
             except:
-                logger.warning("Campo de valor retencao não encontrado")
+                logger.warning("Campo de valor retencao ISS não encontrado")
                 controle.checkpoint()
 
         while True:
@@ -594,18 +666,41 @@ def automacao_selenium():
             except:
                 logger.warning("Botão Avançar não encontrado")
                 controle.checkpoint()
+        if modo_teste:
+            # MODO_TESTE=1: vai até a tela de revisão e para de vez. Nunca clica em Salvar/Enviar
+            # e não remove a linha da planilha. Ctrl+Shift+Q fecha o navegador e encerra.
+            while True:
+                botoes = [b for b in driver.find_elements(By.CSS_SELECTOR, "button.w-btn")
+                          if b.is_displayed() and b.text.strip() == "Enviar"]
+                if botoes:
+                    break
+                logger.warning("MODO TESTE: aguardando a tela de revisão (botão Enviar ainda não apareceu)")
+                controle.checkpoint()
+                time.sleep(5)
+            logger.info(f"MODO TESTE: fatura {serie}-{Nota} chegou na tela de revisão. NADA foi salvo ou enviado. "
+                        "Ctrl+Shift+Q para fechar.")
+            controle.notificar("Modo teste: tela de revisão aberta. Nada foi enviado. Ctrl+Shift+Q fecha.")
+            while controle.rodando:
+                time.sleep(0.5)
+            raise SystemExit("Modo teste encerrado pelo usuário")
+        if pausar_antes_de_enviar:
+            # Pausa de conferência (PAUSAR_ANTES_DE_ENVIAR=1): só na primeira fatura da execução.
+            pausar_antes_de_enviar = False
+            logger.info("PAUSADO antes de enviar a primeira fatura. Confira a tela e aperte ctrl+shift+space para enviar.")
+            controle.pausado = True
+            controle.notificar("Confira a fatura e aperte Ctrl+Shift+Space para enviar")
+            controle.checkpoint()
         while True:
             try:
+                # Busca pelo texto: o ID _jsl7tb, que era o "Enviar", agora é "Salvar" no formulário.
                 wait.until(EC.presence_of_element_located((By.CLASS_NAME, "multiDivContainer")))
-                wait.until(EC.element_to_be_clickable((By.ID, '_jsl7tb')))
-                btnEnviar = driver.find_element(By.ID, '_jsl7tb')
-                driver.execute_script("arguments[0].scrollIntoView(true);", btnEnviar)
-                time.sleep(1)
                 wait.until(lambda d: d.execute_script('return document.readyState') == 'complete')
-                btnEnviar.click()
+                time.sleep(1)
+                clicar_botao_texto(driver, "Enviar")
+                logger.info(f"Fatura {serie}-{Nota} ENVIADA")
                 break
-            except:
-                logger.warning("Botão Enviar não encontrado")
+            except Exception as e:
+                logger.warning(f"Botão Enviar não encontrado: {e}")
                 controle.checkpoint()
         while True:
             try:
@@ -617,7 +712,12 @@ def automacao_selenium():
                 # driver.get('https://portal.us.bn.cloud.ariba.com/dashboard/home')
                 break
             except:
-                logger.warning("Botão Sair não encontrado")
+                try:
+                    # Fallback caso o ID _qfivt tenha mudado: botão com texto "Sair" na tela de confirmação
+                    clicar_botao_texto(driver, "Sair")
+                    break
+                except Exception as e:
+                    logger.warning(f"Botão Sair não encontrado: {e}")
                 controle.checkpoint()
         # with open(r'C:\Visual_Rodopar\Sub\Enviados.txt', 'a') as file:
         #     file.write("Fatura " + 'se' + '-'+ NumeroNota + ", em " + datetime.now().strftime('%d/%m/%Y %H:%M:%S \n'))
@@ -625,6 +725,11 @@ def automacao_selenium():
         first_line = listaFaturas.iloc[0]
         listaFaturas = listaFaturas.iloc[1:]
         listaFaturas.to_excel(caminho_arquivo, index=False)
+    # Fecha o navegador ao terminar: não deixa uma sessão do Ariba aberta e logada na máquina
+    try:
+        driver.quit()
+    except Exception as e:
+        logger.error(f"Erro ao fechar o Chrome no fim da execução: {e}")
 
 if __name__ == "__main__":
     logger.info("Inicia o processo do bot que fecha popups")

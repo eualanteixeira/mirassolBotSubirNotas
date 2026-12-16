@@ -1,0 +1,14 @@
+#!/bin/sh
+# Toda alteração do robô leva um prompt em docs/prompts/ no mesmo commit (regra no CLAUDE.md).
+# Ativar numa máquina nova (uma vez, na raiz do repositório):  git config core.hooksPath .githooks
+
+arquivos=$(git diff --cached --name-only)
+[ -z "$arquivos" ] && exit 0
+
+echo "$arquivos" | grep -q '^docs/prompts/' && exit 0
+
+cat >&2 <<'MSG'
+Commit sem prompt: toda alteração do robô precisa de um arquivo novo ou atualizado em docs/prompts/
+(modelo e regras em docs/prompts/README.md). Crie o prompt, faça git add e tente de novo.
+MSG
+exit 1

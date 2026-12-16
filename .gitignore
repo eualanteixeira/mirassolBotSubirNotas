@@ -178,3 +178,9 @@ pyrightconfig.json
 PDFs/
 
 # End of https://www.toptal.com/developers/gitignore/api/python
+# Regras dos robôs RPA: planilhas, PDFs de notas e logs nunca vão para o git (têm clientes e valores)
+*.xlsx
+*.xls
+*.pdf
+src/main/log/
+

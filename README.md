@@ -53,5 +53,9 @@ docs/                # documentação detalhada
 
 - Seletores de elementos do Ariba podem mudar em atualizações do site, quebrando a automação.
 - Laços de busca de elementos não têm timeout máximo (exceto o upload de anexo, limitado a 100 tentativas).
-- As senhas de acesso ao Ariba estão em texto puro no código-fonte — ver
-  [Credenciais por CNPJ](docs/bot_subir_nf.md#credenciais-por-cnpj) para o risco e recomendação de mitigação.
+- As senhas do Ariba ficam no `.env` (fora do git; modelo em `.env.example`). As senhas antigas continuam no
+  histórico do git e devem ser trocadas — ver [Credenciais por CNPJ](docs/bot_subir_nf.md#credenciais-por-cnpj).
+- Para testar sem enviar nada: `MODO_TESTE=1` (para na tela de revisão). Ver
+  [Modos de execução](docs/bot_subir_nf.md#modos-de-execução).
+- Toda alteração leva um prompt em [docs/prompts/](docs/prompts/README.md) no mesmo commit
+  (hook: `git config core.hooksPath .githooks`).
