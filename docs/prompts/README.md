@@ -12,6 +12,7 @@ GitHub. O hook `.githooks/pre-commit` recusa commit sem arquivo nesta pasta (ati
 | Data | Versão | Prompt |
 |---|---|---|
 | 16/12/2026 | sem versão | [Formulário novo do Ariba (reforma tributária) e senhas no .env](2026-12-16_formulario-ariba-reforma-tributaria.md) |
+| 16/12/2026 | sem versão | [Esperar a tela de anexo em vez de desistir em < 1 s](2026-12-16_espera-tela-anexo.md) |
 
 ## Modelo
 

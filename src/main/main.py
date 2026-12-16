@@ -405,22 +405,31 @@ def automacao_selenium():
             except:
                 logger.warning("Botão anexo não encontrado")
                 controle.checkpoint()
+        if not os.path.isfile(caminho_pdf):
+            # O PDF realmente não está na pasta escolhida
+            mensagem = f"PDF da nota não encontrado na pasta: {caminho_pdf}"
+            logger.error(mensagem)
+            pyautogui.alert(mensagem)
+            sys.exit()
         contando=0
         while True:
             try:
-                logger.info(Filial)
-                logger.info(Nota)
                 contando+=1
-                file_input = driver.find_element(By.NAME, "_lqy5hc")
+                # Espera a tela de anexo carregar (antes eram 100 tentativas sem pausa, < 1 segundo)
+                file_input = WebDriverWait(driver, 2).until(
+                    EC.presence_of_element_located((By.NAME, "_lqy5hc")))
                 driver.execute_script("arguments[0].scrollIntoView(true);", file_input)
-                # caminho_arquivo_nfs = filedialog.askdirectory(title="Caminho dos anexos: ")
                 file_input.send_keys(caminho_pdf)
+                logger.info(f"Anexo enviado: {caminho_pdf}")
                 break
             except:
-                logger.warning("Campo de arquivo não encontrado")
+                logger.warning(f"Tela de anexo ainda não carregou (tentativa {contando}/15)")
                 controle.checkpoint()
-                if contando > 100:
-                    pyautogui.alert(f"Arquivo-{Nota}.pdf não encontrado")
+                if contando >= 15:
+                    mensagem = (f"A tela de anexo do Ariba não carregou em ~30 s (nota {serie}-{Nota}). "
+                                f"O PDF existe: {caminho_pdf}")
+                    logger.error(mensagem)
+                    pyautogui.alert(mensagem)
                     sys.exit()
         while True:
             try:
