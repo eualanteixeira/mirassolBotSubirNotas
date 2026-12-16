@@ -6,8 +6,8 @@ correspondente de cada nota.
 
 Uma planilha é lida linha a linha; para cada linha o bot abre uma fatura no Ariba,
 preenche os campos necessários (contrato, RM, CNPJ, valor de frete, cidade, etc.),
-anexa o PDF da nota e envia. A linha é removida da planilha após o envio, servindo
-como checkpoint de progresso caso o bot precise ser reiniciado.
+anexa o PDF da nota e envia. Cada NF enviada é gravada na aba **"Enviadas"** da própria planilha;
+se o bot for rodado de novo, as NFs dessa aba são puladas. As linhas originais não são apagadas.
 
 Documentação completa do fluxo, credenciais, colunas da planilha, controles em
 tempo de execução e geração do executável: **[docs/bot_subir_nf.md](docs/bot_subir_nf.md)**.

@@ -21,7 +21,10 @@ correspondente de cada nota. O script principal está em
    6. Preenche lastro de obrigação, identificação (CNPJ), contrato, RM, CNPJ tomador (Petrobras, fixo), **município de emissão da NF** (comparação sem acento), classificação LC 116/2003 e **valor de retenção ISS**. CBS, IBS e as demais retenções ficam 0.
    7. Adiciona o item da fatura (quantidade fixa "1", preço = valor do frete SAP) e marca o(s) checkbox(es) relacionados.
    8. Avança e envia a fatura, depois sai da tela.
-   9. Remove a linha processada da planilha e salva o Excel (checkpoint de progresso — evita reprocessar faturas já enviadas se o bot for reiniciado).
+   9. Grava a NF na aba **"Enviadas"** da planilha (Serie, N° NF, RM, Contrato, CNPJ, valor e data/hora do envio). A linha original não é apagada.
+      Ao iniciar, o bot lê essa aba e **pula as NFs que já estão nela**, então rodar de novo a mesma planilha não reenvia nada.
+      Se não conseguir gravar (ex.: planilha aberta no Excel), avisa e insiste até conseguir, porque a fatura já foi enviada.
+      Para reenviar uma NF de propósito, apague a linha dela na aba "Enviadas".
 5. O processo é resiliente a elementos que ainda não carregaram: cada etapa fica em um laço `while True` tentando localizar o elemento até conseguir, chamando `controle.checkpoint()` a cada tentativa falha (o que também permite pausar/encerrar o bot nesse ponto).
 
 ## Credenciais por CNPJ
@@ -47,9 +50,9 @@ para com uma mensagem dizendo qual variável falta.
 
 | Variável de ambiente | O que faz |
 |---|---|
-| `MODO_TESTE=1` | Preenche a primeira fatura e para na tela de revisão. Nunca salva nem envia e não apaga linha da planilha. Ctrl+Shift+Q fecha. |
+| `MODO_TESTE=1` | Preenche a primeira fatura e para na tela de revisão. Nunca salva nem envia e não grava nada na planilha. Ctrl+Shift+Q fecha. |
 | `PAUSAR_ANTES_DE_ENVIAR=1` | Pausa antes de enviar a primeira fatura para conferência. Ctrl+Shift+Space envia e segue. |
-| nenhuma | Envia todas as linhas da planilha. |
+| nenhuma | Envia todas as linhas da planilha que ainda não estão na aba "Enviadas". |
 
 Antes de um envio real, confira a planilha contra os PDFs: o "Valor do Frete - SAP" tem que ser igual ao "Valor dos
 Serviços" da NF, e o "Valor Retencao" tem que ser o **ISS retido** da NF (0 quando a nota diz "ISS Retido: Não").

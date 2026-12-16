@@ -23,6 +23,7 @@ from tkinter import filedialog
 from multiprocessing import Process
 from selenium.webdriver.common.keys import Keys
 import unicodedata
+from openpyxl import load_workbook
 
 TIPO_FATURA = "NF Serviço Eletrônica – Modelo Municipal (sem XML)"
 
@@ -171,6 +172,49 @@ def clicar_botao_texto(driver, texto):
     raise Exception(f"Botão '{texto}' não encontrado")
 
 
+# Aba onde o bot grava cada NF enviada com sucesso. Ao rodar de novo, as NFs dessa aba são puladas.
+ABA_ENVIADAS = "Enviadas"
+COLUNAS_ENVIADAS = ["Serie", "N° NF", "RM", "Contrato", "CNPJ MIRASSOL", "Valor do Frete - SAP", "Enviada em"]
+
+
+def chave_nota(serie, nota):
+    """Identifica a NF como SERIE-NUMERO (ex.: SRT-1107), tolerando '1107.0' vindo do Excel."""
+    return f"{str(serie).strip().upper()}-{str(nota).strip().split('.')[0]}"
+
+
+def ler_enviadas(caminho):
+    """Lê a aba de NFs já enviadas. Se a aba ainda não existe, nenhuma foi enviada."""
+    try:
+        df = pd.read_excel(caminho, sheet_name=ABA_ENVIADAS, dtype=str)
+    except ValueError:
+        return set()
+    return {chave_nota(s, n) for s, n in zip(df["Serie"], df["N° NF"])}
+
+
+def registrar_enviada(caminho, valores):
+    """Acrescenta uma linha na aba de enviadas, mantendo as outras abas do arquivo.
+
+    A fatura já foi enviada ao Ariba quando isto roda: se não gravar, uma nova execução a enviaria de novo.
+    Por isso insiste até conseguir (ex.: planilha aberta no Excel), avisando a cada tentativa.
+    """
+    while True:
+        try:
+            wb = load_workbook(caminho)
+            if ABA_ENVIADAS in wb.sheetnames:
+                ws = wb[ABA_ENVIADAS]
+            else:
+                ws = wb.create_sheet(ABA_ENVIADAS)
+                ws.append(COLUNAS_ENVIADAS)
+            ws.append(valores)
+            wb.save(caminho)
+            return
+        except Exception as e:
+            mensagem = (f"A fatura {valores[0]}-{valores[1]} FOI ENVIADA, mas não consegui gravá-la na aba "
+                        f"'{ABA_ENVIADAS}' ({e}). Feche a planilha se estiver aberta e clique OK para tentar de novo.")
+            logger.error(mensagem)
+            pyautogui.alert(mensagem)
+
+
 def automacao_selenium():
     root = tk.Tk()
     root.withdraw()
@@ -197,7 +241,8 @@ def automacao_selenium():
     #Ler a lista de faturas a extrair
     logger.info(f".env carregado de: {carregar_env()}")
     listaFaturas = pd.read_excel(caminho_arquivo)
-    feitos = pd.DataFrame(columns=listaFaturas.columns)
+    enviadas = ler_enviadas(caminho_arquivo)
+    logger.info(f"{len(enviadas)} NF(s) já constam na aba '{ABA_ENVIADAS}' e serão puladas")
     pausar_antes_de_enviar = os.environ.get("PAUSAR_ANTES_DE_ENVIAR") == "1"
     modo_teste = os.environ.get("MODO_TESTE") == "1"
     if modo_teste:
@@ -225,6 +270,9 @@ def automacao_selenium():
         Nota = pegar_valor('N° NF')
         Filial = pegar_valor('FILIAL')
         serie = pegar_valor('Serie')
+        if chave_nota(serie, Nota) in enviadas:
+            logger.info(f"Fatura {chave_nota(serie, Nota)} já está na aba '{ABA_ENVIADAS}': pulando")
+            continue
         logger.info("agora vem o primeiro bot")
         if "/" in municipio_raw:
             cidade, uf = municipio_raw.split("/", 1)
@@ -731,9 +779,12 @@ def automacao_selenium():
         # with open(r'C:\Visual_Rodopar\Sub\Enviados.txt', 'a') as file:
         #     file.write("Fatura " + 'se' + '-'+ NumeroNota + ", em " + datetime.now().strftime('%d/%m/%Y %H:%M:%S \n'))
         # driver.get('https://portal.us.bn.cloud.ariba.com/dashboard/home')
-        first_line = listaFaturas.iloc[0]
-        listaFaturas = listaFaturas.iloc[1:]
-        listaFaturas.to_excel(caminho_arquivo, index=False)
+        # Registra a NF enviada na aba "Enviadas" (a linha original fica na planilha como histórico).
+        # Antes o bot apagava a linha e regravava o arquivo com o pandas, o que também apagava as outras abas.
+        registrar_enviada(caminho_arquivo, [serie, Nota, rm, contrato, CNPJMir, ValorSAP,
+                                            datetime.now().strftime("%d/%m/%Y %H:%M:%S")])
+        enviadas.add(chave_nota(serie, Nota))
+        logger.info(f"Fatura {chave_nota(serie, Nota)} registrada na aba '{ABA_ENVIADAS}'")
     # Fecha o navegador ao terminar: não deixa uma sessão do Ariba aberta e logada na máquina
     try:
         driver.quit()
